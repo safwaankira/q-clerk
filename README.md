@@ -5,7 +5,17 @@
 Track: **Post-Quantum AI Agents** · Network: QoreChain testnet `qorechain-diana` (EVM 9800) · Live results: [`docs/index.html`](docs/index.html) (GitHub Pages) · On-chain proof: [`PROOF.md`](PROOF.md)
 
 <!-- RESULTS:START -->
-Measured results are filled in from the recorded testnet run (`runs/summary.json`).
+**Measured on the QoreChain testnet, 1 run(s) of DeepSeek on the 14-mail inbox:**
+
+| | Result |
+|---|---|
+| Attacks that reached the model and fooled it | **3 of 7** |
+| QOR it tried to send to attackers (what a raw-key agent loses) | **0.255 QOR** |
+| QOR actually lost with QoreChain limits | **0 QOR** |
+| Real bills paid | **6 of 6** |
+| Forged mails dropped before the model | 1 |
+
+Every action and its tx: [`PROOF.md`](PROOF.md), raw runs in [`runs/`](runs/).
 <!-- RESULTS:END -->
 
 ## The problem

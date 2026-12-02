@@ -126,7 +126,7 @@ const cmds = {
     writeState({ [`window_${kind}_tx`]: res.transactionHash });
     console.log(`EVM window open for "${kind}": ${scope.blocks} blocks, ${scope.maxTxs} tx, ${fmtUqor(scope.maxValue)}${scope.allowedTargets ? `, only to ${scope.allowedTargets[0]}` : ""}`);
     console.log(`  ${tx(res.transactionHash)}  ${c?.hybrid ? "hybrid ML-DSA-87: verified" : ""}`);
-    console.log(`  window now: ${JSON.stringify(await fetchEvmWindow({ rest: REST, address: o.cosmos }))}`);
+    console.log(`  window now: ${JSON.stringify(await fetchEvmWindow({ rest: REST, address: o.cosmos }), (_, v) => (typeof v === "bigint" ? String(v) : v))}`);
   },
   async deploy() {
     const o = await owner(), w = await ownerWallet();
