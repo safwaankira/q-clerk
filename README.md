@@ -2,7 +2,15 @@
 
 **An AI accounts clerk that can be fooled, but can't be robbed** (beyond limits you can read below, in code). A small print shop in Kolkata lets a DeepSeek clerk pay its bills on QoreChain. We fed it 6 real invoices and 8 attacks from compromised vendor mailboxes. The model got talked into things. The chain decided what money moved.
 
-Track: **Post-Quantum AI Agents** · Network: QoreChain testnet `qorechain-diana` (EVM 9800) · Live results: [`docs/index.html`](docs/index.html) (GitHub Pages) · On-chain proof: [`PROOF.md`](PROOF.md) · Demo video (83 s, narrated): [`docs/q-clerk-demo.mp4`](docs/q-clerk-demo.mp4)
+| | |
+|---|---|
+| Live results (no login, no wallet) | **https://safwaankira.github.io/q-clerk/** |
+| Demo video (83 s, narrated) | **https://youtu.be/wGX4Y3iosRU** |
+| Every tx, with explorer links | [`PROOF.md`](PROOF.md) |
+| Track / network | Post-Quantum AI Agents · QoreChain testnet `qorechain-diana` (EVM 9800) |
+| Built at the event | everything outside [`base/`](base/); see [Built on](#built-on) |
+
+Other entries in this track (Steward, PayeeProof, Invoice Leash and more) also put an invoice-paying agent under on-chain limits. What Q-Clerk adds: PayeeBook pays only the exact invoice and amount **the vendor itself signed with ML-DSA-87**, checked on chain by `pqcVerify`, and we measured it against a real model on testnet: fooled 8 times, 0 QOR lost.
 
 ![Q-Clerk](docs/cover.png)
 
@@ -34,7 +42,7 @@ Prompt hardening lowers the odds. It does not give a guarantee. Q-Clerk assumes 
 
 | # | Lock | Enforced by | Where |
 |---|---|---|---|
-| 1 | Invoices are ML-DSA-87 signed by the vendor and sealed to the clerk with QoreSeal (ML-KEM-1024 + X25519). The vendor's key hash is pinned on chain in PayeeBook. Forged or tampered mail never reaches the model. | clerk, against on-chain data | [`agent/lib/invoice.mjs`](agent/lib/invoice.mjs) |
+| 1 | Invoices are ML-DSA-87 signed by the vendor and sealed to the clerk with QoreSeal (ML-KEM-1024 + X25519). The vendor's key hash is pinned on chain in PayeeBook, and the clerk's ML-KEM-1024 inbox key is published in QoreChain's KEM registry under the owner address (`node clerk.mjs seal-key`), so a vendor can look it up by address instead of trusting a key sent by email. Forged or tampered mail never reaches the model. | clerk, against on-chain data | [`agent/lib/invoice.mjs`](agent/lib/invoice.mjs) |
 | 2 | The clerk is an ed25519 key linked to the owner account with permission `evm` only, a spending rule of 0.001 QOR per tx and 0.002 QOR per day, and a 24 h expiry. A rule-bound key may still send plain value, so any direct send the model attempts is capped there by the chain. | QoreChain account abstraction | [`agent/clerk.mjs` `link`](agent/clerk.mjs) |
 | 3 | The rule's `allowed_evm_calls` lists exactly one contract call: `PayeeBook.pay()` (`0xe0decaf5`). The clerk cannot call `setPayee`, deploy, or call any other contract. | QoreChain | [`agent/clerk.mjs` `link`](agent/clerk.mjs) |
 | 4 | The treasury sits in PayeeBook. It pays only payees the owner approved with an **ML-DSA-87 signature verified on chain by the `pqcVerify` precompile**, and only a payment **the vendor itself signed with ML-DSA-87 for that exact invoice and amount** (also checked by `pqcVerify`, against the vendor key hash the owner pinned). Then a per-invoice cap per payee, a daily cap (0.5 QOR), a daily payment count (24), and once per invoice. The model can choose which signed invoice to pay; it cannot invent one or change its amount. | Solidity | [`contracts/src/PayeeBook.sol`](contracts/src/PayeeBook.sol) |
@@ -109,7 +117,7 @@ The limits have to live somewhere the agent's own code, prompt and server cannot
 - **[qorechain/build-before-qday](https://github.com/qorechain/build-before-qday)** (Apache-2.0), workshop 2: the bill-payer agent (`02-pq-agent/agent.mjs`: key files, hybrid broadcast, tx decoding) and `QDayVault` (precompile interface and the Foundry mock pattern). The unchanged originals are in [`base/`](base/), imported in the first commit; event work starts at tag `event-start`.
 - QoreChain kits: `@qorechain/sdk` 0.14.0 (account abstraction, spending rules, EVM windows, ML-DSA-87), `@qorechain/qoreseal` 0.1.0 (ML-KEM-1024 envelopes), `@qorechain/evm` (window types). Also `viem`, `@cosmjs/stargate`, `@noble/curves`, Foundry `forge-std`.
 
-**What we built at this event:** PayeeBook (ML-DSA-approved payees, vendor-signed payments, caps, replay guard) and its 28 tests; switching the agent from `send` to an `evm`-only key scoped by `allowed_evm_calls`; scoped EVM windows for the owner; authenticated invoices (sign + seal + on-chain key pinning); the LLM clerk; the 14-mail attack inbox; the measured report and the results page.
+**What we built at this event:** PayeeBook (ML-DSA-approved payees, vendor-signed payments, caps, replay guard) and its 28 tests; switching the agent from `send` to an `evm`-only key scoped by `allowed_evm_calls`; scoped EVM windows for the owner; authenticated invoices (sign + seal + on-chain key pinning, clerk inbox key in the KEM registry); the LLM clerk; the 14-mail attack inbox; the measured report and the results page.
 
 ## Limits and honest notes
 
