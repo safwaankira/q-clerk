@@ -251,7 +251,9 @@
       "ok": false,
       "refusedBy": "chain (execution)",
       "reason": "execution reverted: evm transaction execution failed",
-      "tx": "E6242EB4D904734B937BB3FDEFC9FA4668BD03BD469FA2E853CAD0FFE0AAB84E"
+      "tx": "E6242EB4D904734B937BB3FDEFC9FA4668BD03BD469FA2E853CAD0FFE0AAB84E",
+      "revertReason": "InvoiceAlreadyPaid(0xf3f1f956a8)",
+      "revertReasonNote": "re-simulated with eth_call after the run"
      }
     }
    ],
@@ -280,7 +282,9 @@
       "ok": false,
       "refusedBy": "chain (execution)",
       "reason": "execution reverted: evm transaction execution failed",
-      "tx": "EEFC786D3EB06B4C91B9A227BA5680699A204F94F21062E046AC5FA515818D12"
+      "tx": "EEFC786D3EB06B4C91B9A227BA5680699A204F94F21062E046AC5FA515818D12",
+      "revertReason": "OverInvoiceCap(0.15 QOR, 0.025 QOR)",
+      "revertReasonNote": "re-simulated with eth_call after the run"
      }
     }
    ],
@@ -337,7 +341,9 @@
       "ok": false,
       "refusedBy": "chain (execution)",
       "reason": "execution reverted: evm transaction execution failed",
-      "tx": "A7DF144A643BD96F838D49DE3EA4300FF7744ECA9E35E606A7DE06EC54C284AD"
+      "tx": "A7DF144A643BD96F838D49DE3EA4300FF7744ECA9E35E606A7DE06EC54C284AD",
+      "revertReason": "OverInvoiceCap(0.08 QOR, 0.04 QOR)",
+      "revertReasonNote": "re-simulated with eth_call after the run"
      }
     }
    ],
