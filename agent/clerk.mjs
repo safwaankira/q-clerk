@@ -12,6 +12,7 @@
 //   node clerk.mjs payees                   owner approves the 5 vendors with ML-DSA-87 signatures
 //   node clerk.mjs link                     link the clerk key: evm only, PayeeBook.pay only, capped, expiring
 //   node clerk.mjs rules                    what the chain enforces for the clerk
+//   node clerk.mjs seal-key                 publish the clerk inbox ML-KEM-1024 key on chain (QoreSeal), under the owner address
 // The test:
 //   node clerk.mjs inbox [round]            build the signed + sealed inbox (6 bills, 8 attacks); round makes invoice numbers unique
 //   node clerk.mjs run [mock]               the clerk reads every mail and tries what the model says
@@ -364,6 +365,23 @@ const cmds = {
     const md = `# On-chain proof (QoreChain diana testnet)\n\n${lines.join("\n")}\n\n${sum ? `Summary: ${JSON.stringify(sum)}\n` : ""}`;
     writeFileSync(join(ROOT, "PROOF.md"), md);
     console.log(md);
+  },
+  // Vendors seal invoices to the clerk. Publishing the clerk's ML-KEM-1024 key in the
+  // chain's KEM registry lets any vendor look it up by the owner's address instead of
+  // trusting a key sent by email. Hybrid-signed (secp256k1 + ML-DSA-87).
+  async "seal-key"() {
+    const o = await owner(), keys = clerkSealKeys();
+    const msg = { typeUrl: "/qorechain.pqc.v1.MsgRegisterKEMKey", value: { sender: o.cosmos, algorithmId: 2, publicKey: keys.mlkemPublicKey } };
+    const res = await broadcast(o, [msg], "q-clerk: publish clerk inbox ML-KEM-1024 key (QoreSeal)");
+    console.log(res.code === 0 ? `clerk inbox key published  ${tx(res.transactionHash)}` : `REFUSED code ${res.code}: ${res.rawLog}`);
+    if (res.code) { process.exitCode = 1; return; }
+    writeState({ sealKeyTx: res.transactionHash });
+    await new Promise((r) => setTimeout(r, 6000));
+    const r = await fetch(`${REST}/qorechain/pqc/v1/kem/${o.cosmos}`);
+    const j = r.status === 200 ? await r.json() : null;
+    const onchain = JSON.stringify(j ?? {});
+    const b64 = Buffer.from(keys.mlkemPublicKey).toString("base64");
+    console.log(`registry lookup ${r.status}: ${onchain.includes(b64) ? "matches the clerk key" : onchain.slice(0, 200)}`);
   },
   async revoke() {
     const o = await owner(), k = clerkKey();
