@@ -26,10 +26,11 @@ interface IQorePQC {
 ///  - how much: a cap per invoice for each payee and a cap per UTC day for the
 ///    whole book;
 ///  - how often: at most `maxPaymentsPerDay` payments per UTC day;
+///  - what: every payment carries the vendor's own ML-DSA-87 signature over
+///    (book, chain, payee, invoice hash, exact amount), checked against the
+///    vendor key hash the owner pinned here. The model can choose WHICH signed
+///    invoice to pay, never invent one or change its amount;
 ///  - once: an invoice hash is paid at most once.
-///
-/// Every payee also carries the hash of its own ML-DSA-87 public key, so the
-/// clerk can check that an invoice was signed by that vendor before reading it.
 contract PayeeBook {
     IQorePQC internal constant PQC_VERIFY = IQorePQC(0x0000000000000000000000000000000000000a01);
     IQorePQC internal constant PQC_KEYS = IQorePQC(0x0000000000000000000000000000000000000a02);
@@ -64,6 +65,8 @@ contract PayeeBook {
     error OwnerKeyNotRegistered();
     error OwnerKeyNotProven();
     error BadPqcSignature();
+    error BadVendorKey();
+    error BadVendorSignature();
     error UnknownPayee();
     error ZeroAmount();
     error OverInvoiceCap(uint256 amount, uint256 cap);
@@ -72,7 +75,10 @@ contract PayeeBook {
     error InvoiceAlreadyPaid(bytes32 invoiceHash);
     error TransferFailed();
 
+    error ZeroOwner();
+
     constructor(address owner_, uint256 dailyCap_, uint256 maxPaymentsPerDay_) payable {
+        if (owner_ == address(0)) revert ZeroOwner();
         owner = owner_;
         dailyCap = dailyCap_;
         maxPaymentsPerDay = maxPaymentsPerDay_;
@@ -122,14 +128,25 @@ contract PayeeBook {
         return spent >= dailyCap ? 0 : dailyCap - spent;
     }
 
+    /// The exact bytes a vendor signs with ML-DSA-87 to request one payment.
+    function payMessage(bytes32 id, bytes32 invoiceHash, uint256 amount) public view returns (bytes memory) {
+        return abi.encodePacked("QClerk:PayeeBook:pay:v1", block.chainid, address(this), id, invoiceHash, amount);
+    }
+
     /// The clerk's only door. Called as the owner account (through its linked key).
-    function pay(bytes32 id, bytes32 invoiceHash, uint256 amount) external {
+    function pay(bytes32 id, bytes32 invoiceHash, uint256 amount, bytes calldata vendorPubkey, bytes calldata vendorSignature)
+        external
+    {
         if (msg.sender != owner) revert NotOwner();
         Payee memory p = payees[id];
         if (!p.active || p.wallet == address(0)) revert UnknownPayee();
         if (amount == 0) revert ZeroAmount();
         if (amount > p.maxPerInvoice) revert OverInvoiceCap(amount, p.maxPerInvoice);
         if (invoicePaid[invoiceHash]) revert InvoiceAlreadyPaid(invoiceHash);
+        if (keccak256(vendorPubkey) != p.vendorKeyHash) revert BadVendorKey();
+        if (!PQC_VERIFY.pqcVerify(vendorPubkey, vendorSignature, payMessage(id, invoiceHash, amount))) {
+            revert BadVendorSignature();
+        }
 
         uint256 day = block.timestamp / 1 days;
         uint256 left = leftToday();

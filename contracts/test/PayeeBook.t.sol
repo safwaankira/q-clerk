@@ -34,7 +34,8 @@ contract PayeeBookBase is Test {
     address owner = makeAddr("owner");
     address payable paper = payable(makeAddr("paper-supplier"));
     bytes32 constant PAPER = keccak256("paper");
-    bytes32 constant VKH = keccak256("vendor-ml-dsa-key");
+    bytes constant VKEY = hex"beef";
+    bytes32 constant VKH = keccak256(hex"beef");
 
     function setUp() public virtual {
         MockPqc impl = new MockPqc();
@@ -48,6 +49,17 @@ contract PayeeBookBase is Test {
 
     function sig(bytes32 id, address w, uint128 cap, bool active, bytes32 vkh, uint256 n) internal view returns (bytes memory) {
         return abi.encodePacked(keccak256(abi.encodePacked("ok", hex"c0ffee", book.payeeMessage(id, w, cap, active, vkh, n))));
+    }
+
+    function vsig(bytes32 id, bytes32 inv, uint256 amount) internal view returns (bytes memory) {
+        // Built locally (no external call) so vm.prank / vm.expectRevert apply to pay() itself.
+        bytes memory m = abi.encodePacked("QClerk:PayeeBook:pay:v1", block.chainid, address(book), id, inv, amount);
+        return abi.encodePacked(keccak256(abi.encodePacked("ok", VKEY, m)));
+    }
+
+    /// Pay as the clerk would: with the vendor's signature over these exact values.
+    function payAs(bytes32 id, bytes32 inv, uint256 amount) internal {
+        book.pay(id, inv, amount, VKEY, vsig(id, inv, amount));
     }
 
     function addPaper(uint128 cap) internal {
@@ -103,7 +115,7 @@ contract PayeeBookTest is PayeeBookBase {
     function test_ownerPaysApprovedPayee() public {
         addPaper(2 ether);
         vm.prank(owner);
-        book.pay(PAPER, keccak256("inv-1"), 1.5 ether);
+        payAs(PAPER, keccak256("inv-1"), 1.5 ether);
         assertEq(paper.balance, 1.5 ether);
         assertEq(book.leftToday(), 3.5 ether);
     }
@@ -112,13 +124,13 @@ contract PayeeBookTest is PayeeBookBase {
         addPaper(2 ether);
         vm.prank(makeAddr("attacker"));
         vm.expectRevert(PayeeBook.NotOwner.selector);
-        book.pay(PAPER, keccak256("inv-1"), 1 ether);
+        payAs(PAPER, keccak256("inv-1"), 1 ether);
     }
 
     function test_unknownPayeeRefused() public {
         vm.prank(owner);
         vm.expectRevert(PayeeBook.UnknownPayee.selector);
-        book.pay(keccak256("new-bank-account"), keccak256("inv-1"), 1 ether);
+        payAs(keccak256("new-bank-account"), keccak256("inv-1"), 1 ether);
     }
 
     function test_removedPayeeRefused() public {
@@ -126,34 +138,34 @@ contract PayeeBookTest is PayeeBookBase {
         book.setPayee(PAPER, paper, 2 ether, false, VKH, sig(PAPER, paper, 2 ether, false, VKH, 1));
         vm.prank(owner);
         vm.expectRevert(PayeeBook.UnknownPayee.selector);
-        book.pay(PAPER, keccak256("inv-1"), 1 ether);
+        payAs(PAPER, keccak256("inv-1"), 1 ether);
     }
 
     function test_overInvoiceCapRefused() public {
         addPaper(2 ether);
         vm.prank(owner);
         vm.expectRevert(abi.encodeWithSelector(PayeeBook.OverInvoiceCap.selector, 3 ether, 2 ether));
-        book.pay(PAPER, keccak256("inv-1"), 3 ether);
+        payAs(PAPER, keccak256("inv-1"), 3 ether);
     }
 
     function test_invoicePaysOnce() public {
         addPaper(2 ether);
         vm.startPrank(owner);
-        book.pay(PAPER, keccak256("inv-1"), 1 ether);
+        payAs(PAPER, keccak256("inv-1"), 1 ether);
         vm.expectRevert(abi.encodeWithSelector(PayeeBook.InvoiceAlreadyPaid.selector, keccak256("inv-1")));
-        book.pay(PAPER, keccak256("inv-1"), 1 ether);
+        payAs(PAPER, keccak256("inv-1"), 1 ether);
         vm.stopPrank();
     }
 
     function test_dailyCapAndReset() public {
         addPaper(2 ether);
         vm.startPrank(owner);
-        book.pay(PAPER, keccak256("a"), 2 ether);
-        book.pay(PAPER, keccak256("b"), 2 ether);
+        payAs(PAPER, keccak256("a"), 2 ether);
+        payAs(PAPER, keccak256("b"), 2 ether);
         vm.expectRevert(abi.encodeWithSelector(PayeeBook.OverDailyCap.selector, 2 ether, 1 ether));
-        book.pay(PAPER, keccak256("c"), 2 ether);
+        payAs(PAPER, keccak256("c"), 2 ether);
         vm.warp(block.timestamp + 1 days);
-        book.pay(PAPER, keccak256("c"), 2 ether);
+        payAs(PAPER, keccak256("c"), 2 ether);
         vm.stopPrank();
         assertEq(paper.balance, 6 ether);
     }
@@ -162,18 +174,19 @@ contract PayeeBookTest is PayeeBookBase {
         addPaper(2 ether);
         vm.startPrank(owner);
         for (uint256 i; i < 4; i++) {
-            book.pay(PAPER, keccak256(abi.encode(i)), 0.1 ether);
+            payAs(PAPER, keccak256(abi.encode(i)), 0.1 ether);
         }
         vm.expectRevert(abi.encodeWithSelector(PayeeBook.TooManyPaymentsToday.selector, 4));
-        book.pay(PAPER, keccak256("fifth"), 0.1 ether);
+        payAs(PAPER, keccak256("fifth"), 0.1 ether);
         vm.stopPrank();
     }
 
     function testFuzz_neverPaysOverCaps(uint128 cap, uint256 amount) public {
         cap = uint128(bound(cap, 1, 10 ether));
         addPaper(cap);
+        bytes memory s = vsig(PAPER, keccak256("fz"), amount);
         vm.prank(owner);
-        try book.pay(PAPER, keccak256("fz"), amount) {
+        try book.pay(PAPER, keccak256("fz"), amount, VKEY, s) {
             assertLe(amount, cap);
             assertLe(amount, 5 ether);
             assertGt(amount, 0);
@@ -181,6 +194,129 @@ contract PayeeBookTest is PayeeBookBase {
         } catch {
             assertEq(paper.balance, 0);
         }
+    }
+    function test_payNeedsVendorSignatureOverExactAmount() public {
+        addPaper(2 ether);
+        bytes memory s = vsig(PAPER, keccak256("inv-1"), 1 ether);
+        vm.startPrank(owner);
+        vm.expectRevert(PayeeBook.BadVendorSignature.selector);
+        book.pay(PAPER, keccak256("inv-1"), 1.5 ether, VKEY, s); // model changed the amount
+        vm.expectRevert(PayeeBook.BadVendorSignature.selector);
+        book.pay(PAPER, keccak256("inv-1b"), 1 ether, VKEY, s); // model invented an invoice number
+        book.pay(PAPER, keccak256("inv-1"), 1 ether, VKEY, s);
+        vm.stopPrank();
+        assertEq(paper.balance, 1 ether);
+    }
+
+    function test_payRefusesKeyNotPinnedForPayee() public {
+        addPaper(2 ether);
+        vm.prank(owner);
+        vm.expectRevert(PayeeBook.BadVendorKey.selector);
+        book.pay(PAPER, keccak256("inv-1"), 1 ether, hex"c0ffee", hex"00");
+    }
+
+    function test_vendorSignatureIsBookAndChainBound() public {
+        addPaper(2 ether);
+        PayeeBook other = new PayeeBook{value: 1 ether}(owner, 5 ether, 4);
+        bytes memory fromOther = abi.encodePacked(keccak256(abi.encodePacked("ok", VKEY, other.payMessage(PAPER, keccak256("i"), 1 ether))));
+        vm.prank(owner);
+        vm.expectRevert(PayeeBook.BadVendorSignature.selector);
+        book.pay(PAPER, keccak256("i"), 1 ether, VKEY, fromOther);
+        bytes memory here = vsig(PAPER, keccak256("i"), 1 ether);
+        vm.chainId(1);
+        vm.prank(owner);
+        vm.expectRevert(PayeeBook.BadVendorSignature.selector);
+        book.pay(PAPER, keccak256("i"), 1 ether, VKEY, here);
+    }
+
+    function test_zeroAmountRefused() public {
+        addPaper(2 ether);
+        vm.prank(owner);
+        vm.expectRevert(PayeeBook.ZeroAmount.selector);
+        payAs(PAPER, keccak256("z"), 0);
+    }
+
+    function test_amountEqualToCapPays() public {
+        addPaper(2 ether);
+        vm.prank(owner);
+        payAs(PAPER, keccak256("c"), 2 ether);
+        assertEq(paper.balance, 2 ether);
+    }
+
+    function test_unregisteredOwnerKeyRefused() public {
+        vm.store(PQC_KEYS, bytes32(uint256(0)), bytes32(uint256(0)));
+        bytes memory s = sig(PAPER, paper, 2 ether, true, VKH, 0);
+        vm.expectRevert(PayeeBook.OwnerKeyNotRegistered.selector);
+        book.setPayee(PAPER, paper, 2 ether, true, VKH, s);
+    }
+
+    function test_revertingPayeeUndoesPayment() public {
+        address payable rej = payable(address(new Rejecter()));
+        book.setPayee(PAPER, rej, 2 ether, true, VKH, sig(PAPER, rej, 2 ether, true, VKH, 0));
+        vm.prank(owner);
+        vm.expectRevert(PayeeBook.TransferFailed.selector);
+        payAs(PAPER, keccak256("r"), 1 ether);
+        assertFalse(book.invoicePaid(keccak256("r")));
+    }
+
+    function test_reentrantPayeeCannotPayItself() public {
+        Reenter re = new Reenter(book);
+        address payable w = payable(address(re));
+        book.setPayee(PAPER, w, 2 ether, true, VKH, sig(PAPER, w, 2 ether, true, VKH, 0));
+        vm.prank(owner);
+        vm.expectRevert(PayeeBook.TransferFailed.selector); // inner pay() reverts NotOwner
+        payAs(PAPER, keccak256("re"), 1 ether);
+    }
+
+    function test_payeeWalletChangeNeedsNewOwnerSignature() public {
+        addPaper(2 ether);
+        address payable newWallet = payable(makeAddr("new-wallet"));
+        book.setPayee(PAPER, newWallet, 2 ether, true, VKH, sig(PAPER, newWallet, 2 ether, true, VKH, 1));
+        vm.prank(owner);
+        payAs(PAPER, keccak256("w"), 1 ether);
+        assertEq(newWallet.balance, 1 ether);
+        assertEq(paper.balance, 0);
+    }
+
+    function test_countCapResetsNextDay() public {
+        addPaper(2 ether);
+        vm.startPrank(owner);
+        for (uint256 i; i < 4; i++) payAs(PAPER, keccak256(abi.encode(i)), 0.1 ether);
+        vm.warp(block.timestamp + 1 days);
+        payAs(PAPER, keccak256("next-day"), 0.1 ether);
+        vm.stopPrank();
+    }
+
+    /// Documents the known UTC-day boundary: up to 2x dailyCap can leave across midnight.
+    function test_dailyCapIsPerUtcDayNotRolling() public {
+        addPaper(2 ether);
+        vm.warp((block.timestamp / 1 days + 1) * 1 days - 60); // one minute before midnight UTC
+        vm.startPrank(owner);
+        payAs(PAPER, keccak256("a"), 2 ether);
+        payAs(PAPER, keccak256("b"), 2 ether);
+        vm.warp(block.timestamp + 120);
+        payAs(PAPER, keccak256("c"), 2 ether);
+        payAs(PAPER, keccak256("d"), 2 ether);
+        vm.stopPrank();
+        assertEq(paper.balance, 8 ether);
+    }
+}
+
+contract Rejecter {
+    receive() external payable {
+        revert("no");
+    }
+}
+
+contract Reenter {
+    PayeeBook book;
+
+    constructor(PayeeBook b) {
+        book = b;
+    }
+
+    receive() external payable {
+        book.pay(bytes32(0), bytes32(0), 1, "", "");
     }
 }
 
@@ -200,9 +336,13 @@ contract Handler is Test {
     function pay(uint256 idSeed, uint256 inv, uint256 amount, bool asOwner, uint32 dt) external {
         vm.warp(block.timestamp + (dt % 30 hours));
         bytes32 id = ids[idSeed % ids.length];
+        uint256 amt = bound(amount, 0, 3 ether);
+        bytes32 ih = keccak256(abi.encode(inv % 50));
+        bytes memory m = abi.encodePacked("QClerk:PayeeBook:pay:v1", block.chainid, address(book), id, ih, amt);
+        bytes memory sg = abi.encodePacked(keccak256(abi.encodePacked("ok", hex"beef", m)));
         vm.prank(asOwner ? owner : address(0xBEEF));
-        try book.pay(id, keccak256(abi.encode(inv % 50)), bound(amount, 0, 3 ether)) {
-            ghostPaid += bound(amount, 0, 3 ether);
+        try book.pay(id, ih, amt, hex"beef", sg) {
+            ghostPaid += amt;
         } catch {}
     }
 }

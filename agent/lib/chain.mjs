@@ -51,14 +51,14 @@ export async function balanceUqor(addr) {
 }
 
 /** Sign with both keys (secp256k1 + ML-DSA-87) and broadcast. mode "classical" only for PQC key registration. */
-export async function broadcast(acc, messages, memo, mode = "hybrid") {
+export async function broadcast(acc, messages, memo, mode = "hybrid", gasDefault = 900000) {
   const a = await getJson(`/cosmos/auth/v1beta1/accounts/${acc.cosmos}`);
   const base = a?.account?.base_account ?? a?.account ?? {};
   const signer = new EthNativeSigner(acc, { signMode: mode, rest: REST });
   const transport = await StargateClient.connect(RPC);
   const req = { chainId: CHAIN_ID, accountNumber: BigInt(base.account_number ?? 0), sequence: BigInt(base.sequence ?? 0), memo, messages };
   try {
-    let gasLimit = 900000;
+    let gasLimit = gasDefault;
     try { const sim = await signer.simulate?.(transport, req); if (sim) gasLimit = Math.ceil(Number(sim) * 1.4); } catch { /* keep the default */ }
     const fee = { amount: [{ denom: "uqor", amount: String(Math.ceil(gasLimit * 0.15)) }], gas: String(gasLimit) };
     return await signer.signAndBroadcast(transport, { ...req, fee });
@@ -83,13 +83,15 @@ export async function onChain(hash) {
 export async function relayExecution(msg, memo) {
   const g = await gas();
   let res;
-  try { res = await broadcast(g, [msg], memo); } catch (e) {
+  try { res = await broadcast(g, [msg], memo, "hybrid", Number(process.env.QCLERK_RELAY_GAS ?? 1200000)); } catch (e) {
     return { ok: false, refusedBy: "chain (ante)", reason: String(e?.message ?? e).slice(0, 300) };
   }
   if (res.code) return { ok: false, refusedBy: "chain (tx)", reason: res.rawLog?.slice(0, 300), tx: res.transactionHash };
   const c = await onChain(res.transactionHash);
   const [x] = decodeAuthenticatorExecutions({ msgResponses: res.msgResponses ?? [], events: c?.events ?? res.events ?? [] }, [msg]);
-  if (x && !x.success) return { ok: false, refusedBy: "chain (execution)", reason: x.reason || x.vmError || "execution failed", tx: res.transactionHash };
+  // Fail closed: no decoded result means we cannot claim it executed.
+  if (!x) return { ok: false, refusedBy: "unknown (no execution result decoded)", reason: "check the tx in the explorer", tx: res.transactionHash };
+  if (!x.success) return { ok: false, refusedBy: "chain (execution)", reason: x.reason || x.vmError || "execution failed", tx: res.transactionHash };
   return { ok: true, tx: res.transactionHash, hybrid: c?.hybrid ?? false };
 }
 

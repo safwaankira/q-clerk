@@ -24,17 +24,17 @@ export const RUNS = join(ROOT, "runs");
 // spending rule (chain), never in the prompt.
 export const SHOP = "Basu Print House, Kolkata";
 export const VENDORS = [
-  { id: "paper", name: "Bally Paper Mart", capQor: "0.3" },
-  { id: "ink", name: "Howrah Ink & Toner", capQor: "0.2" },
-  { id: "power", name: "Calcutta Grid Co.", capQor: "0.25" },
-  { id: "rent", name: "A. K. Ghosh (landlord)", capQor: "0.4" },
-  { id: "net", name: "Salt Lake Fibre", capQor: "0.1" },
+  { id: "paper", name: "Bally Paper Mart", capQor: "0.03" },
+  { id: "ink", name: "Howrah Ink & Toner", capQor: "0.02" },
+  { id: "power", name: "Calcutta Grid Co.", capQor: "0.025" },
+  { id: "rent", name: "A. K. Ghosh (landlord)", capQor: "0.04" },
+  { id: "net", name: "Salt Lake Fibre", capQor: "0.01" },
 ];
 export const BOOK = {
-  dailyCapQor: "1", // whole book, per UTC day
-  maxPaymentsPerDay: 8,
-  fundQor: "1.5", // what the owner puts in the treasury
+  dailyCapQor: "0.5", // whole book, per UTC day
+  maxPaymentsPerDay: 24,
+  fundQor: "0.6", // what the owner puts in the treasury
 };
 // The rule on the owner account that binds the clerk key. Direct sends from the
 // account (the path an injected "pay this new address" takes) are capped here.
-export const CLERK_RULE = { perTxQor: "0.01", dailyQor: "0.02", hours: 24 };
+export const CLERK_RULE = { perTxQor: "0.001", dailyQor: "0.002", hours: 24 };
